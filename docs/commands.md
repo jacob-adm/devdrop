@@ -144,6 +144,29 @@ of the device log, and finds the crash line, when the optional
 [pymobiledevice3](#optional-pymobiledevice3) tool is installed, and no
 log otherwise.
 
+## Checking an update
+
+Some crashes appear only when a new build starts on data an older build left, and a clean install
+does not show them. Install the old build and let it run, then install the new one over it:
+
+```sh
+devdrop install old.apk --clean --launch --logs logs/old &&
+devdrop install new.apk --launch --logs logs/new
+```
+
+Without `--clean`, `install` keeps the app's data. The second command fails each device where the
+new build exits while devdrop watches it, so the exit code can stop a CI job. Both builds need the
+same signing key, and the new one must not have a lower `versionCode`. Use the same `--to` in both
+commands.
+
+If the crash depends on something the user saved, such as a setting, make that change between the
+two commands, by hand or with your own UI test. To confirm that the update is the cause, install
+the new build with `--clean --launch --logs logs/clean`: it should start normally.
+
+This was tried on an Android 15 emulator with three published apps that had a reported crash after
+an update. All three were reported as failed. Two needed only the two commands; the third also
+needed a saved setting. It was not tried on iOS.
+
 ## Opening a link
 
 With `--url URL`, `install --launch` and `launch` open that link in the
