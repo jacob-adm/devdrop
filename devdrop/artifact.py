@@ -6,6 +6,7 @@ import hashlib
 import os
 import plistlib
 import posixpath
+import re
 import struct
 import zipfile
 
@@ -20,6 +21,10 @@ def _text(value):
     """Plist values are untyped input: report them as text."""
     return value if isinstance(value, str) else str(value)
 
+
+# What Android accepts in a package name. Anything else is refused: adb hands its arguments to
+# the device's shell as one line, so a name with ";" in it would run as a command there.
+_PACKAGE = re.compile(r"[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*")
 
 SIG_BLOCK_MAGIC = b"APK Sig Block 42"   # ends the APK Signing Block (v2+ signatures)
 
@@ -237,7 +242,9 @@ def _android_report(kind, path, root, lib_names, page_16k, signing, certs=()):
         raise ArtifactError(f"{path}: AndroidManifest.xml root is <{root.tag}>, not <manifest>")
     sdk = next(root.find_all("uses-sdk"), None)
     app = next(root.find_all("application"), None)
-    package = root.attrs.get("package", "")
+    package = _text(root.attrs.get("package", ""))
+    if not _PACKAGE.fullmatch(package):
+        raise ArtifactError(f"{path}: {package!r} is not a valid Android package name")
     # Launcher names may be relative (".Main" or "Main"); make them fully qualified for `am start`.
     launcher = _launcher(app) if app else ""
     if launcher.startswith("."):
@@ -249,7 +256,7 @@ def _android_report(kind, path, root, lib_names, page_16k, signing, certs=()):
         "type": kind,
         "platform": "android",
         "path": path,
-        "id": _text(package),
+        "id": package,
         "version": _text(root.attrs.get("versionName", "")),
         "build": _text(root.attrs.get("versionCode", "")),
         "min_sdk": min_sdk,

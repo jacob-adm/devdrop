@@ -185,7 +185,11 @@ class Android:
         self.bundle = bundle            # (bundletool argv, Signing, work dir) for .aab installs
 
     def _adb(self, dev, *args, timeout=None):
-        """Run adb against one device (-s serial)."""
+        """Run adb against one device (-s serial).
+
+        After "shell", adb joins the arguments into one line for the device's shell: quote
+        every value that comes from a build or the command line.
+        """
         return run([self.adb, "-s", dev.id, *args], timeout=timeout)
 
     def booted(self, dev):
@@ -207,7 +211,7 @@ class Android:
         version_code and cert_ids are None when the app is not installed.
         """
         try:
-            text = self._adb(dev, "shell", "dumpsys", "package", package).out
+            text = self._adb(dev, "shell", "dumpsys", "package", shlex.quote(package)).out
             disk = self._adb(dev, "shell", "dumpsys", "diskstats").out
         except ToolError:
             return None
@@ -257,7 +261,7 @@ class Android:
     def observe(self, dev, package, log):
         """After launch: is the app still running, and the device log for the window."""
         time.sleep(log.seconds)
-        pids = self._adb(dev, "shell", "pidof", package).out.split()   # empty when not running
+        pids = self._adb(dev, "shell", "pidof", shlex.quote(package)).out.split()   # empty when not running
         text = self._adb(dev, "logcat", "-d", "-b", "main", "-b", "crash", "-v", "threadtime").out
         path = os.path.join(log.directory, _log_name(dev))
         with open(path, "w", encoding="utf-8") as f:
@@ -277,7 +281,7 @@ class Android:
         """
         package = report["id"]
         try:
-            r = self._adb(dev, "shell", "dumpsys", "package", package)
+            r = self._adb(dev, "shell", "dumpsys", "package", shlex.quote(package))
         except ToolError:
             r = None
         if r is not None and r.rc == 0 and f"Unable to find package: {package}" in r.out:
@@ -318,7 +322,7 @@ class Android:
             # The package at the end limits the intent to this app. adb hands the line to the
             # device's shell, so the URL is quoted: "&" and "?" must reach am untouched.
             r = self._adb(dev, "shell", "am", "start", "-a", "android.intent.action.VIEW",
-                          "-d", shlex.quote(url), package)
+                          "-d", shlex.quote(url), shlex.quote(package))
             out = r.out + r.err
             if "unable to resolve Intent" in out:
                 raise StepError("launch", "the app has no activity that opens this URL (is it installed?)")
@@ -327,7 +331,7 @@ class Android:
                 raise StepError("launch", line.strip() or f"am start exit {r.rc}")
             return
         r = self._adb(dev, "shell", "cmd", "package", "resolve-activity", "--brief",
-                      "-c", "android.intent.category.LAUNCHER", package)
+                      "-c", "android.intent.category.LAUNCHER", shlex.quote(package))
         # Old Android (API 23 and below) has no `cmd`; its shell still exits 0 and
         # prints "/system/bin/sh: cmd: not found", so check the shape, not the exit code.
         lines = [ln.strip() for ln in r.out.splitlines() if ln.strip()]
@@ -336,11 +340,12 @@ class Android:
             component = f"{package}/{fallback}"
         if not component:
             # Last resort on any Android version: let monkey fire the launcher intent.
-            r = self._adb(dev, "shell", "monkey", "-p", package, "-c", "android.intent.category.LAUNCHER", "1")
+            r = self._adb(dev, "shell", "monkey", "-p", shlex.quote(package),
+                          "-c", "android.intent.category.LAUNCHER", "1")
             if "Events injected: 1" in r.out + r.err:
                 return
             raise StepError("launch", "no launcher activity (is the app installed?)")
-        r = self._adb(dev, "shell", "am", "start", "-n", component)
+        r = self._adb(dev, "shell", "am", "start", "-n", shlex.quote(component))   # "$" in inner classes
         out = r.out + r.err
         # am start exits 0 even when the activity does not exist; its "Error:" line says so.
         if r.rc != 0 or "Error" in out:
