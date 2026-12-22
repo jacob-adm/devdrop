@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.1 - 2026-12-22
+
+- Security: a crafted build could run commands on a connected Android
+  device. adb passes its `shell` arguments to the device's shell as one
+  line, and devdrop put the build's package name in that line as it was,
+  even with `--dry-run`. A build whose package name Android would not
+  accept is now refused before any device is asked (exit 2), and every
+  package and activity name sent to the device's shell is quoted.
+- `--launch` starts a launcher activity that is an inner class
+  (`Main$Inner`): the device's shell no longer expands the `$`.
+
 ## 0.5.0 - 2026-11-28
 
 - `devices` takes `--to SEL`, the selector `install`, `launch` and the other

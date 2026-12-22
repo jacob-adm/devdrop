@@ -12,6 +12,9 @@ starts apps on the devices you select. It does not run the app on your computer.
 - **Unpacking an `.ipa`** writes only inside a private temporary directory: entries with `..` or an
   absolute path are skipped, and no symlinks are created. The directory is removed after the run.
 - **Tools are run directly, never through a shell,** with arguments passed as a list.
+  `adb shell` is the exception on the device's side: it hands its arguments to the device's shell as
+  one line. An Android build whose package name is not letters, digits, `_` and `.` is refused, and
+  names from a build or the command line are quoted.
 - **Keystore passwords** for `.aab` installs reach bundletool through files only you can read (mode
   0600), never on the command line, so they do not show in a process list. devdrop never creates
   signing keys.
