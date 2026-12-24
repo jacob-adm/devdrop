@@ -66,6 +66,14 @@ def adb(serial, *args):
     return subprocess.run([S["adb"], "-s", serial, *args], capture_output=True, text=True, timeout=120).stdout
 
 
+def adb_install(serial, path):
+    """What the device answers to a plain `adb install`. adb prints a refusal to stdout after an
+    incremental install and to stderr after a streamed one, so both are returned."""
+    r = subprocess.run([S["adb"], "-s", serial, "install", "-r", "-t", path],
+                       capture_output=True, text=True, timeout=120)
+    return r.stdout + r.stderr
+
+
 def simctl(*args):
     return subprocess.run(["xcrun", "simctl", *args], capture_output=True, text=True, timeout=300)
 
@@ -276,7 +284,7 @@ class B_Android(unittest.TestCase):
                 # devdrop refuses before sending; the device must agree when given the same APK directly.
                 self.assertEqual((rec["result"], rec["stage"], rec["reason"]),
                                  ("skipped", "preflight", "installed app has a newer versionCode (2 > 1); use --clean"))
-                self.assertIn("INSTALL_FAILED_VERSION_DOWNGRADE", adb(serial, "install", "-r", "-t", apk("app-v1")))
+                self.assertIn("INSTALL_FAILED_VERSION_DOWNGRADE", adb_install(serial, apk("app-v1")))
                 self.assert_version(serial, 2)
 
     def test_3_signing_key_clash_then_clean(self):
@@ -288,8 +296,7 @@ class B_Android(unittest.TestCase):
                 if rec["api"] >= 28:
                     # Predicted from the installed certificate; the device must agree.
                     self.assertEqual((rec["result"], rec["stage"]), ("skipped", "preflight"))
-                    self.assertIn("INSTALL_FAILED_UPDATE_INCOMPATIBLE",
-                                  adb(rec["id"], "install", "-r", "-t", apk("app-keyb")))
+                    self.assertIn("INSTALL_FAILED_UPDATE_INCOMPATIBLE", adb_install(rec["id"], apk("app-keyb")))
                 else:
                     self.assertEqual((rec["result"], rec["stage"]), ("failed", "install"))
         rc, out, _ = devdrop("install", apk("app-keyb"), "--to", S["android"], "--clean", "--json")
