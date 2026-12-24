@@ -91,6 +91,37 @@ class InspectBundle(unittest.TestCase):
         self.assertEqual(self.page(b.bundle_config(uncompress=(True, 2)), elf=0x1000), (False, True, True))
         self.assertEqual(self.page(b.bundle_config(uncompress=(False, 0)), elf=0x1000), (False, False, None))
 
+    FEATURE = {"feature1/manifest/AndroidManifest.xml": b.proto_xml(b.manifest())}
+
+    def test_libraries_in_feature_modules(self):
+        k16, k4 = b.bundle_config(uncompress=(True, 2)), b.bundle_config(uncompress=(True, 1))
+        base = [("arm64-v8a/libok.so", elf64(0x4000))]
+        # Expected values are what bundletool 1.18.3 put in the APKs it built from such bundles.
+        for libs, feature_align, config, ready in (
+                (base, 0x4000, k16, True), (base, 0x1000, k16, False), (base, 0x4000, k4, False),
+                ((), 0x4000, k16, True), ((), 0x1000, k16, False), ((), 0x4000, k4, False)):
+            with self.subTest(base=bool(libs), feature_align=feature_align, ready=ready):
+                extra = dict(self.FEATURE, **{"feature1/lib/arm64-v8a/libfeat.so": elf64(feature_align)})
+                b.aab(self.path, b.manifest(), libs=libs, config=config, extra=extra)
+                r = artifact.inspect(self.path)
+                self.assertEqual((r["page_16k"]["ready"], r["abis"]), (ready, ["arm64-v8a"]))
+                self.assertIn("feature1/lib/arm64-v8a/libfeat.so", [x["path"] for x in r["page_16k"]["libraries"]])
+
+    def test_not_ready_names_the_feature_module(self):
+        for align, config, why in ((0x1000, b.bundle_config(), "ELF aligned to 4 KB"),
+                                   (0x4000, b.bundle_config(uncompress=(True, 1)), "the bundle asks for 4 KB")):
+            with self.subTest(why=why):
+                b.aab(self.path, b.manifest(), config=config,
+                      extra=dict(self.FEATURE, **{"feature1/lib/arm64-v8a/libfeat.so": elf64(align)}))
+                fake = FakeTools()
+                self.addCleanup(fake.close)
+                self.assertIn(f"feature1/lib/arm64-v8a/libfeat.so: {why}", devdrop(fake, "inspect", self.path).stdout)
+
+    def test_a_directory_without_a_manifest_is_not_a_module(self):
+        b.aab(self.path, b.manifest(), extra={"BUNDLE-METADATA/lib/arm64-v8a/lib.so": elf64(0x1000)})
+        r = artifact.inspect(self.path)
+        self.assertEqual((r["page_16k"], r["abis"]), ({"native_64bit": False, "ready": True, "libraries": []}, []))
+
     def test_not_ready_names_the_alignment(self):
         self.page(b.bundle_config(uncompress=(True, 1)))
         fake = FakeTools()

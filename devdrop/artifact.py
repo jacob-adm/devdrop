@@ -344,7 +344,9 @@ def _aab(path):
         if manifest not in names:
             raise ArtifactError(f"{path}: no {manifest} (not an App Bundle)")
         root = protoxml.parse(z.read(manifest))
-        libs = _libs(names, "base/")
+        # Every module, base or feature, is a top-level directory with a manifest of its own.
+        modules = [m[1] for m in (re.fullmatch(r"([^/]+)/manifest/AndroidManifest\.xml", n) for n in names) if m]
+        libs = [name for module in dict.fromkeys(modules) for name in _libs(names, module + "/")]
         libs_64 = [name for name in libs if name.split("/")[2] in ABIS_64]
         page = []
         if libs_64:

@@ -49,7 +49,8 @@ names the command that downloads one, `xcodebuild -downloadPlatform iOS`.
   For 16 KB pages, `inspect` checks the LOAD segments and the zip alignment
   the bundle's `BundleConfig.pb` asks for. A bundle that does not set one
   gets the default of the bundletool version that built it: 4 KB before
-  1.17.0, 16 KB since. Only the base module's libraries are checked.
+  1.17.0, 16 KB since. The libraries of every module are checked, feature
+  modules included.
 - APK native code and 16 KB memory pages: for each 64-bit library,
   whether every ELF LOAD segment is 16 KB aligned and, if it is stored
   uncompressed, whether it starts on a 16 KB boundary in the APK.
