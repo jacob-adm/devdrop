@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.2 - 2026-12-24
+
+- Security: an `.ipa` could have one app checked and another installed. With
+  two apps in it, `install` now installs the one `inspect` reads. An `.ipa`
+  with two entries that are one file on a Mac, such as `Info.plist` and
+  `info.plist`, is refused (exit 2).
+- A damaged entry in an `.ipa` is an error with exit 2. It ended in a
+  traceback with exit 1, the status for a skipped or failed device, and
+  `--json` printed nothing.
+- `--junit` writes control characters in device text as `\xNN`, so XML
+  readers accept the file.
+- A device property or `versionCode` with a digit such as `²` counts as
+  unknown. It ended the run with a traceback.
+
 ## 0.5.1 - 2026-12-22
 
 - Security: a crafted build could run commands on a connected Android
