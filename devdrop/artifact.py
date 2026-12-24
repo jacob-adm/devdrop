@@ -292,6 +292,50 @@ def _apk(path):
                            signer_certs(path))
 
 
+# BundleConfig.pb (bundletool's config.proto): field numbers on the way to the zip alignment
+CFG_BUNDLETOOL, CFG_OPTIMIZATIONS = 1, 2
+BT_VERSION = 2
+OPT_UNCOMPRESS_LIBS = 2
+LIBS_ENABLED, LIBS_ALIGNMENT = 1, 2
+ALIGN_UNSPECIFIED, ALIGN_16K, ALIGN_64K = 0, 2, 3
+
+
+def _bundle_libs(config):
+    """How bundletool will place native libraries in the APKs: (stored uncompressed, on 16 KB boundaries).
+
+    What the bundle does not set comes from the defaults of the bundletool
+    version that built it: uncompressed since 0.6.0, 16 KB since 1.17.0.
+    The second value is None for compressed libraries, which have no boundary to keep.
+    """
+    version, enabled, alignment = "", None, ALIGN_UNSPECIFIED
+    for number, wire, value in protoxml.fields(config):
+        if number == CFG_BUNDLETOOL and wire == 2:
+            for n, w, v in protoxml.fields(value):
+                if n == BT_VERSION and w == 2:
+                    version = v.decode("utf-8", "replace")
+        elif number == CFG_OPTIMIZATIONS and wire == 2:
+            for n, w, v in protoxml.fields(value):
+                if n == OPT_UNCOMPRESS_LIBS and w == 2:
+                    enabled = bool(enabled)      # present: protobuf leaves out a false `enabled`
+                    for m, x, setting in protoxml.fields(v):
+                        if m == LIBS_ENABLED and x == 0:
+                            enabled = bool(setting)
+                        elif m == LIBS_ALIGNMENT and x == 0:
+                            alignment = setting
+    parts = re.fullmatch(r"([0-9]{1,9})\.([0-9]{1,9})\.([0-9]{1,9})(-.+)?", version)
+    if parts is None:                            # bundletool refuses such a bundle too
+        raise ArtifactError("no valid bundletool version")
+    # A pre-release (1.17.0-alpha01) comes before its release.
+    built_with = (*map(int, parts.groups()[:3]), parts[4] is None)
+    if enabled is None:
+        enabled = built_with >= (0, 6, 0, True)
+    if not enabled:
+        return False, None
+    if alignment == ALIGN_UNSPECIFIED:
+        return True, built_with >= (1, 17, 0, True)
+    return True, alignment in (ALIGN_16K, ALIGN_64K)
+
+
 def _aab(path):
     """An Android App Bundle: protobuf manifest in base/; signed later, by bundletool."""
     with zipfile.ZipFile(path) as z:
@@ -301,13 +345,19 @@ def _aab(path):
             raise ArtifactError(f"{path}: no {manifest} (not an App Bundle)")
         root = protoxml.parse(z.read(manifest))
         libs = _libs(names, "base/")
+        libs_64 = [name for name in libs if name.split("/")[2] in ABIS_64]
         page = []
-        for name in libs:
-            if name.split("/")[2] in ABIS_64:
-                align = elf_load_align(z.read(name))
-                # Zip placement is decided later, when bundletool builds the APKs.
-                page.append({"path": name, "elf_align": align, "stored": None, "zip_aligned_16k": None,
-                             "ready": align is not None and align >= PAGE_16K})
+        if libs_64:
+            if "BundleConfig.pb" not in names:
+                raise ArtifactError(f"{path}: no BundleConfig.pb (not an App Bundle)")
+            try:
+                stored, zip_ok = _bundle_libs(z.read("BundleConfig.pb"))
+            except ValueError as e:
+                raise ArtifactError(f"{path}: BundleConfig.pb: {e}")
+        for name in libs_64:
+            align = elf_load_align(z.read(name))
+            page.append({"path": name, "elf_align": align, "stored": stored, "zip_aligned_16k": zip_ok,
+                         "ready": align is not None and align >= PAGE_16K and zip_ok is not False})
     page_16k = {"native_64bit": bool(page), "ready": all(x["ready"] for x in page), "libraries": page}
     return _android_report("aab", path, root, libs, page_16k, None)
 

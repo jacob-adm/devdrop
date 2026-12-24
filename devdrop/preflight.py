@@ -122,4 +122,6 @@ def _why(lib):
         return "not a readable 64-bit ELF"
     if lib["elf_align"] < 16384:
         return f"ELF aligned to {lib['elf_align'] // 1024} KB"
+    if lib["path"].startswith("base/"):              # an App Bundle: its APKs are not built yet
+        return "the bundle asks for 4 KB zip alignment, so not on a 16 KB boundary in its APKs"
     return "not on a 16 KB boundary in the APK"

@@ -66,6 +66,46 @@ class InspectBundle(unittest.TestCase):
         self.addCleanup(fake.close)
         self.assertIn("signing:     at install (bundletool)", devdrop(fake, "inspect", self.path).stdout)
 
+    def page(self, config, elf=0x4000):
+        b.aab(self.path, b.manifest(), libs=[("arm64-v8a/lib.so", elf64(elf))], config=config)
+        page = artifact.inspect(self.path)["page_16k"]
+        return page["ready"], page["libraries"][0]["stored"], page["libraries"][0]["zip_aligned_16k"]
+
+    def test_zip_alignment_the_bundle_asks_for(self):
+        # Expected values are what bundletool 1.18.3 put in the APKs it built from such bundles.
+        unset, k4, k16, k64 = 0, 1, 2, 3
+        ready, not_ready, compressed = (True, True, True), (False, True, False), (True, False, None)
+        for version, uncompress, want in (
+                ("0.5.0", None, compressed), ("0.5.0", (True, unset), not_ready),
+                ("0.6.0", None, not_ready),
+                ("1.16.0", None, not_ready), ("1.16.0", (True, unset), not_ready),
+                ("1.16.0", (True, k4), not_ready), ("1.16.0", (True, k16), ready), ("1.16.0", (True, k64), ready),
+                ("1.16.0", (False, unset), compressed), ("1.16.0", (False, k4), compressed),
+                ("1.17.0-alpha01", None, not_ready),
+                ("1.17.0", None, ready), ("1.17.0", (True, unset), ready), ("1.17.0", (True, k4), not_ready),
+                ("1.18.3", None, ready), ("1.18.3", (True, k4), not_ready), ("1.18.3", (False, k4), compressed)):
+            with self.subTest(version=version, uncompress=uncompress):
+                self.assertEqual(self.page(b.bundle_config(version, uncompress)), want)
+
+    def test_16k_zip_alignment_does_not_excuse_4k_segments(self):
+        self.assertEqual(self.page(b.bundle_config(uncompress=(True, 2)), elf=0x1000), (False, True, True))
+        self.assertEqual(self.page(b.bundle_config(uncompress=(False, 0)), elf=0x1000), (False, False, None))
+
+    def test_not_ready_names_the_alignment(self):
+        self.page(b.bundle_config(uncompress=(True, 1)))
+        fake = FakeTools()
+        self.addCleanup(fake.close)
+        out = devdrop(fake, "inspect", self.path).stdout
+        self.assertIn("16k_pages:   NOT ready", out)
+        self.assertIn("base/lib/arm64-v8a/lib.so: the bundle asks for 4 KB zip alignment", out)
+
+    def test_unreadable_config_is_an_error(self):
+        for config in (b"", b.bundle_config("dev"), b.bundle_config("1.17"), b.bundle_config()[:-2]):
+            with self.subTest(config=config), self.assertRaisesRegex(artifact.ArtifactError, "BundleConfig.pb: "):
+                self.page(config)
+        b.aab(self.path, b.manifest(), config=b"")          # no native code: nothing to align
+        self.assertTrue(artifact.inspect(self.path)["page_16k"]["ready"])
+
     def test_not_a_bundle(self):
         b.apk(self.path, b.axml(b.manifest()))
         with self.assertRaisesRegex(artifact.ArtifactError, "not an App Bundle"):

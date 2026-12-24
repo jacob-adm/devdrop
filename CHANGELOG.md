@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- `inspect` checks the zip alignment an `.aab` asks for. It looked only at
+  the LOAD segments of the libraries, so it called a bundle 16 KB ready
+  when the APKs built from it store them on 4 KB boundaries. Such a bundle
+  is now NOT ready, and `install` warns about it on a 16 KB device. In
+  `--json`, `stored` and `zip_aligned_16k` now have values for an `.aab`;
+  they were always null.
+- An `.aab` with 64-bit native code and a missing or damaged
+  `BundleConfig.pb` is refused (exit 2), as bundletool does.
+
 ## 0.5.2 - 2026-12-24
 
 - Security: an `.ipa` could have one app checked and another installed. With
