@@ -2,13 +2,17 @@
 
 ## Unreleased
 
-- `inspect` reads the native libraries of every module in an `.aab`. It
-  read only those of the base module, so a feature module with a library
-  that is not 16 KB ready went unnoticed. `abis` covers every module too,
-  so `install` skips a device whose CPU a feature module has no code for.
 - When Android refuses a call and the app crashes, the reason is the refusal,
   such as a `SecurityException` and its message. It was `Remote stack trace:`,
   which says nothing.
+
+## 0.6.1 - 2026-12-24
+
+- `inspect` reads the native libraries of every module in an `.aab`. It
+  read only those of the base module, so a feature module with a library
+  that is not 16 KB ready went unnoticed. `abis` covers every module too,
+  so when only a feature module has native code, `install` skips a device
+  whose CPU it does not support.
 
 ## 0.6.0 - 2026-12-24
 
