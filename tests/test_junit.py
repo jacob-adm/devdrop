@@ -53,6 +53,20 @@ class Report(unittest.TestCase):
         for line in ("warning: w1", "log: /tmp/U1.log", "os_version: 18.5"):
             self.assertIn(line, out)
 
+    def test_control_characters_from_a_device_keep_the_file_parseable(self):
+        records = [{"id": "U1", "name": "Lab\x1b[2J", "platform": "ios", "kind": "physical",
+                    "result": "failed", "stage": "uninstall", "reason": "boom \x1b]8;;http://x\x07click \x00",
+                    "seconds": 0.1, "warnings": ["w\x0c"], "model": "M\x01"}]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "r.xml")
+            junit.write(path, "uninstall", records)
+            case = ET.parse(path).getroot().find("testsuite/testcase")
+        self.assertEqual(case.get("name"), "Lab\\x1b[2J")
+        self.assertEqual(case.find("failure").get("message"),
+                         "uninstall: boom \\x1b]8;;http://x\\x07click \\x00")
+        self.assertIn("model: M\\x01", case.find("system-out").text)
+        self.assertIn("warning: w\\x0c", case.find("system-out").text)
+
     def test_every_device_command_accepts_junit_and_bad_paths_do_not_crash(self):
         fake = FakeTools()
         self.addCleanup(fake.close)
