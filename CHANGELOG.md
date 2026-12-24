@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 - 2026-12-24
 
 - `inspect` checks the zip alignment an `.aab` asks for. It looked only at
   the LOAD segments of the libraries, so it called a bundle 16 KB ready
