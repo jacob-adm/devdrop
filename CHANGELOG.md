@@ -1,11 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.6.1 - 2026-12-24
 
 - `inspect` reads the native libraries of every module in an `.aab`. It
   read only those of the base module, so a feature module with a library
   that is not 16 KB ready went unnoticed. `abis` covers every module too,
-  so `install` skips a device whose CPU a feature module has no code for.
+  so when only a feature module has native code, `install` skips a device
+  whose CPU it does not support.
 
 ## 0.6.0 - 2026-12-24
 
