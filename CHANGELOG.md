@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- When Android refuses a call and the app crashes, the reason is the refusal,
+  such as a `SecurityException` and its message. It was `Remote stack trace:`,
+  which says nothing.
+
 ## 0.6.1 - 2026-12-24
 
 - `inspect` reads the native libraries of every module in an `.aab`. It

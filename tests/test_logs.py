@@ -18,6 +18,20 @@ CRASH = """--------- beginning of crash
 11-14 18:09:25.175 17662 17662 E AndroidRuntime: java.lang.RuntimeException: Unable to start activity ComponentInfo{com.example.app/com.example.app.MainActivity}: java.lang.RuntimeException: boom
 11-14 18:09:25.175 17662 17662 E AndroidRuntime: \tat android.app.ActivityThread.performLaunchActivity(ActivityThread.java:4048)
 """
+# Real logcat crash output (API 35 emulator), trimmed: Android refused a call, and added its own
+# stack trace as one more cause.
+REFUSAL = ("java.lang.SecurityException: com.example.orders: One of RECEIVER_EXPORTED or RECEIVER_NOT_EXPORTED should "
+           "be specified when a receiver isn't being registered exclusively for system broadcasts")
+REFUSED = f"""--------- beginning of crash
+12-24 12:03:53.080  4323  4323 E AndroidRuntime: FATAL EXCEPTION: main
+12-24 12:03:53.080  4323  4323 E AndroidRuntime: Process: com.example.orders, PID: 4323
+12-24 12:03:53.080  4323  4323 E AndroidRuntime: java.lang.RuntimeException: Unable to start activity ComponentInfo{{com.example.orders/com.example.orders.Main}}: {REFUSAL}
+12-24 12:03:53.080  4323  4323 E AndroidRuntime: \tat android.app.ActivityThread.performLaunchActivity(ActivityThread.java:4048)
+12-24 12:03:53.080  4323  4323 E AndroidRuntime: Caused by: {REFUSAL}
+12-24 12:03:53.080  4323  4323 E AndroidRuntime: \tat android.os.Parcel.createExceptionOrNull(Parcel.java:3242)
+12-24 12:03:53.080  4323  4323 E AndroidRuntime: Caused by: android.os.RemoteException: Remote stack trace:
+12-24 12:03:53.080  4323  4323 E AndroidRuntime: \tat com.android.server.am.ActivityManagerService.registerReceiverWithFeatureTraced(ActivityManagerService.java:14828)
+"""
 # Real simulator log line (iOS 18.5) for a Swift fatalError.
 FATAL = "2026-11-14 18:09:38.234 Df E2E[79416:c980aa1] (libswiftCore.dylib) E2E/crash.swift:5: Fatal error: boom\n"
 
@@ -35,6 +49,16 @@ class CrashLines(unittest.TestCase):
         text = CRASH.replace(": java.lang.RuntimeException: boom", "") + \
             "11-14 18:09:25.176 17662 17662 E AndroidRuntime: Caused by: java.lang.RuntimeException: boom\n"
         self.assertEqual(deploy._android_crash(text, "com.example.app"), (True, "java.lang.RuntimeException: boom"))
+
+    def test_android_service_refusal(self):
+        self.assertEqual(deploy._android_crash(REFUSED, "com.example.orders"), (True, REFUSAL))
+        # A crash outside onCreate has no wrapper, so the refusal is the first line, not a cause.
+        head, _, rest = REFUSED.partition("java.lang.RuntimeException: Unable")
+        bare = head + rest[rest.index("Caused by: ") + len("Caused by: "):]
+        self.assertEqual(deploy._android_crash(bare, "com.example.orders"), (True, REFUSAL))
+        # A refusal can sit under a suppressed exception, before the cause of the crash itself.
+        later = REFUSED + "12-24 12:03:53.080  4323  4323 E AndroidRuntime: Caused by: java.lang.RuntimeException: boom\n"
+        self.assertEqual(deploy._android_crash(later, "com.example.orders"), (True, "java.lang.RuntimeException: boom"))
 
     def test_ios(self):
         self.assertEqual(deploy._ios_crash_line(FATAL), "Fatal error: boom")
