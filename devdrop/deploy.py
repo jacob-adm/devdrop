@@ -81,11 +81,16 @@ def _require_png(path):
         raise StepError("screenshot", "the device returned no image")
 
 
+REMOTE_TRACE = "Caused by: android.os.RemoteException: Remote stack trace:"
+
+
 def _android_crash(text, package):
     """(crashed, reason) from logcat: a FATAL EXCEPTION block for this package's process.
 
     The reason is the root cause (the last "Caused by:" in the block), else the
-    first exception line; newer Android splits the message across the two.
+    first exception line; newer Android splits the message across the two. When
+    Android refuses a call it adds its own stack trace as one more cause, which
+    has no message: that cause and what follows it are left out.
     """
     lines = text.splitlines()
     for i, line in enumerate(lines):
@@ -95,6 +100,7 @@ def _android_crash(text, package):
         block = [ln.split("AndroidRuntime: ", 1)[-1].strip() for ln in lines[i + 1:i + 120]]
         if not any(b.startswith(f"Process: {package},") for b in block[:3]):
             continue                    # another app crashed: not ours
+        block = block[:next((n for n, b in enumerate(block) if b.startswith(REMOTE_TRACE)), None)]
         causes = [b[len("Caused by: "):] for b in block if b.startswith("Caused by: ")]
         if causes:
             return True, causes[-1][:300]
