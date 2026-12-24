@@ -254,10 +254,12 @@ def bundle_config(version="1.18.3", uncompress=None):
     return config
 
 
-def aab(path, manifest_tuple, libs=(), strip_names=False, config=None):
+def aab(path, manifest_tuple, libs=(), strip_names=False, config=None, extra=None):
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("BundleConfig.pb", bundle_config() if config is None else config)
         z.writestr("base/manifest/AndroidManifest.xml", proto_xml(manifest_tuple, strip_names))
         z.writestr("base/dex/classes.dex", b"dex\n035\x00")
         for name, data in libs:
             z.writestr(f"base/lib/{name}", data)
+        for name, data in (extra or {}).items():        # files outside the base module
+            z.writestr(name, data)

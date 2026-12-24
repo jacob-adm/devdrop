@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `inspect` reads the native libraries of every module in an `.aab`. It
+  read only those of the base module, so a feature module with a library
+  that is not 16 KB ready went unnoticed. `abis` covers every module too,
+  so `install` skips a device whose CPU a feature module has no code for.
+
 ## 0.6.0 - 2026-12-24
 
 - `inspect` checks the zip alignment an `.aab` asks for. It looked only at
