@@ -243,9 +243,20 @@ def proto_xml(root, strip_names=False):
     return node(root)
 
 
-def aab(path, manifest_tuple, libs=(), strip_names=False):
+def bundle_config(version="1.18.3", uncompress=None):
+    """BundleConfig.pb; `uncompress` is (enabled, alignment enum) or None when the bundle sets neither.
+    Like protobuf, false and 0 are left out."""
+    config = _pb(1, 2, _pb(2, 2, version.encode()))
+    if uncompress is not None:
+        enabled, alignment = uncompress
+        body = (_pb(1, 0, 1) if enabled else b"") + (_pb(2, 0, alignment) if alignment else b"")
+        config += _pb(2, 2, _pb(2, 2, body))
+    return config
+
+
+def aab(path, manifest_tuple, libs=(), strip_names=False, config=None):
     with zipfile.ZipFile(path, "w") as z:
-        z.writestr("BundleConfig.pb", b"")
+        z.writestr("BundleConfig.pb", bundle_config() if config is None else config)
         z.writestr("base/manifest/AndroidManifest.xml", proto_xml(manifest_tuple, strip_names))
         z.writestr("base/dex/classes.dex", b"dex\n035\x00")
         for name, data in libs:

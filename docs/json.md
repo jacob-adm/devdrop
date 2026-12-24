@@ -121,8 +121,8 @@ code is 0 only when every record is `ok`.
 | --- | --- | --- |
 | `path` | string | the library inside the build |
 | `elf_align` | number or null | smallest LOAD segment alignment in bytes; null when unreadable |
-| `stored` | boolean or null | stored uncompressed; null in an `.aab` |
-| `zip_aligned_16k` | boolean or null | starts on a 16 KB boundary; null when compressed or in an `.aab` |
+| `stored` | boolean or null | stored uncompressed; for an `.aab`, in the APKs built from it |
+| `zip_aligned_16k` | boolean or null | starts on a 16 KB boundary; null when compressed; for an `.aab`, in the APKs built from it |
 | `ready` | boolean | 16 KB ready |
 
 ### iOS build
