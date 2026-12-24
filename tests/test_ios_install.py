@@ -2,12 +2,14 @@
 import copy
 import json
 import os
+import plistlib
 import stat
 import tempfile
 import unittest
+import warnings
 import zipfile
 
-from devdrop import deploy, preflight
+from devdrop import artifact, deploy, preflight
 from devdrop.device import Device
 from tests import builders as b
 from tests.fakes import FakeTools, fixture
@@ -99,6 +101,54 @@ class Unpack(unittest.TestCase):
             if os.name != "nt":
                 self.assertTrue(os.stat(os.path.join(app, "Example")).st_mode & stat.S_IXUSR)
             self.assertFalse(os.path.exists(os.path.join(tmp, "evil")))
+
+    def test_unpacks_the_app_that_inspect_read(self):
+        # Two apps, the second by name first in the archive: inspect and the install must agree.
+        with tempfile.TemporaryDirectory() as tmp:
+            ipa = os.path.join(tmp, "a.ipa")
+            with zipfile.ZipFile(ipa, "w") as z:
+                z.writestr("Payload/Z.app/Info.plist", b.info_plist(bundle_id="com.other.app", min_os="99.0"))
+                z.writestr("Payload/A.app/Info.plist", b.info_plist(bundle_id="com.example.app"))
+                z.writestr("Payload/A.app/embedded.mobileprovision", b.mobileprovision())
+            out = os.path.join(tmp, "out")
+            os.mkdir(out)
+            app = deploy.unpack_ipa(ipa, out)
+            self.assertEqual(artifact.inspect(ipa)["id"], "com.example.app")
+            with open(os.path.join(app, "Info.plist"), "rb") as f:
+                self.assertEqual(plistlib.load(f)["CFBundleIdentifier"], "com.example.app")
+            self.assertFalse(os.path.exists(os.path.join(out, "Z.app")))
+
+    def test_refuses_two_entries_for_one_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            open(os.path.join(tmp, "case"), "w").close()
+            names = ["Info.plist"]
+            if os.path.exists(os.path.join(tmp, "CASE")):   # a case-insensitive disk, as on macOS by default
+                names.append("info.plist")
+            for i, second in enumerate(names):
+                with self.subTest(second=second):
+                    ipa = os.path.join(tmp, f"{i}.ipa")
+                    with warnings.catch_warnings(), zipfile.ZipFile(ipa, "w") as z:
+                        warnings.simplefilter("ignore")      # zipfile warns about the duplicate name
+                        z.writestr("Payload/A.app/Info.plist", b.info_plist(bundle_id="com.example.app"))
+                        z.writestr(f"Payload/A.app/{second}", b.info_plist(bundle_id="com.other.app"))
+                    out = tempfile.mkdtemp(dir=tmp)
+                    with self.assertRaisesRegex(deploy.StepError, "more than one entry writes this file"):
+                        deploy.unpack_ipa(ipa, out)
+
+    def test_damaged_entry_is_a_step_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ipa = os.path.join(tmp, "a.ipa")
+            with zipfile.ZipFile(ipa, "w") as z:
+                z.writestr("Payload/A.app/Info.plist", b.info_plist())
+                z.writestr("Payload/A.app/Example", bytes(range(256)) * 64, compress_type=zipfile.ZIP_DEFLATED)
+            with open(ipa, "r+b") as f:
+                data = f.read()
+                f.seek(data.find(b"Payload/A.app/Example") + len("Payload/A.app/Example") + 2)
+                f.write(b"\xff" * 40)               # broken deflate data; the CRC is never reached
+            out = os.path.join(tmp, "out")
+            os.mkdir(out)
+            with self.assertRaisesRegex(deploy.StepError, "Example: unreadable"):
+                deploy.unpack_ipa(ipa, out)
 
 
 class FailureText(unittest.TestCase):

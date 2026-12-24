@@ -5,7 +5,7 @@ import subprocess
 import sys
 import unittest
 
-from devdrop import android, config, ios
+from devdrop import android, config, ios, preflight
 from tests.fakes import XCODEBUILD_RULES, FakeTools, adb_rules, fixture, xcrun_rules
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -40,6 +40,15 @@ class ParseAdb(unittest.TestCase):
         props = android.parse_getprop(fixture("getprop_pixel8.txt"))
         self.assertEqual(props["ro.build.version.sdk"], "36")
         self.assertNotIn("persist.sys.multiline", props)
+
+
+    def test_odd_digits_in_properties_are_unknown_not_a_crash(self):
+        # "²" passes str.isdigit() but int() refuses it; a device's properties are untrusted.
+        dev = android.parse_devices("emulator-5554 device model:x\n")[0]
+        android._apply_props(dev, {"ro.build.version.sdk": "\u00b2"})
+        self.assertIsNone(dev.api)
+        report = {"type": "apk", "build": "\u00b2"}
+        self.assertIsNone(preflight.installed(report, dev, {"version_code": 5, "cert_ids": None, "free_kb": None}))
 
 
 class ParseIos(unittest.TestCase):

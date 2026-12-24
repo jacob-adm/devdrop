@@ -290,7 +290,7 @@ class Android:
             return None, "install not confirmed: the device did not list the app afterwards"
         held = parse_installed(r.out, package)
         have, new = held["version_code"], str(report.get("build", ""))
-        if have is not None and new.isdigit() and have != int(new):
+        if have is not None and new.isdecimal() and have != int(new):
             raise StepError("verify", f"the device holds versionCode {have}, the build is {new}")
         theirs, ours = held["cert_ids"], report.get("cert_ids")
         # Same rule as the preflight: only an .apk carries its key, only Android 9+ names it.
@@ -386,24 +386,40 @@ def _pmd3_failure(text):
 
 
 def unpack_ipa(ipa, dest):
-    """Extract Payload/*.app from an IPA into dest, keeping file modes. Returns the .app path."""
+    """Extract Payload/*.app from an IPA into dest, keeping file modes. Returns the .app path.
+
+    The app extracted is the one `inspect` reads (the first by name), so the checks made
+    before the install are about the files that are installed.
+    """
     with zipfile.ZipFile(ipa) as z:
-        app = None
+        apps = sorted({n.split("/")[1] for n in z.namelist()
+                       if n.startswith("Payload/") and n.split("/")[1].endswith(".app")})
+        app = apps[0] if apps else None
         for info in z.infolist():
             parts = info.filename.split("/")
-            if len(parts) < 2 or parts[0] != "Payload" or not parts[1].endswith(".app"):
-                continue
-            app = app or parts[1]
-            # Only the first app; refuse ".." and absolute paths (zip-slip) so nothing lands outside dest.
-            if parts[1] != app or ".." in parts or info.filename.startswith("/"):
+            # Only that app; refuse ".." and absolute paths (zip-slip) so nothing lands outside dest.
+            if len(parts) < 2 or parts[0] != "Payload" or parts[1] != app or ".." in parts \
+                    or info.filename.startswith("/"):
                 continue
             target = os.path.join(dest, *parts[1:])
             if info.is_dir():
                 os.makedirs(target, exist_ok=True)
                 continue
             os.makedirs(os.path.dirname(target), exist_ok=True)
-            with z.open(info) as src, open(target, "wb") as out:
-                out.write(src.read())
+            try:
+                with z.open(info) as src:
+                    data = src.read()
+            except Exception as e:
+                # A damaged or crafted entry (broken deflate data, encryption, an unknown
+                # compression method) is reported like any unreadable build, never a crash.
+                raise StepError("unpack", f"{info.filename}: unreadable ({type(e).__name__}: {e})") from None
+            try:
+                # "x": a second entry for the same file, or one whose name differs only in case on
+                # a case-insensitive disk, would replace what `inspect` read.
+                with open(target, "xb") as out:
+                    out.write(data)
+            except FileExistsError:
+                raise StepError("unpack", f"{info.filename}: more than one entry writes this file") from None
             # Keep the executable bit (zip stores Unix modes in the high 16 bits); never create symlinks.
             mode = (info.external_attr >> 16) & 0o777
             if stat.S_IFMT(info.external_attr >> 16) != stat.S_IFLNK and mode:
