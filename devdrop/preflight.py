@@ -55,7 +55,7 @@ def installed(report, device, state, clean=False):
         if apk and theirs and ours and (device.api or 0) >= SIGNATURE_API and not set(theirs) & set(ours):
             return "installed app is signed with a different key; use --clean"
         have, new = state.get("version_code"), str(report.get("build", ""))
-        if have is not None and new.isdigit() and have > int(new):
+        if have is not None and new.isdecimal() and have > int(new):
             return f"installed app has a newer versionCode ({have} > {new}); use --clean"
         free = state.get("free_kb")
         # Android needs more room than the file itself, so this only catches the certain case.

@@ -290,7 +290,7 @@ class Android:
             return None, "install not confirmed: the device did not list the app afterwards"
         held = parse_installed(r.out, package)
         have, new = held["version_code"], str(report.get("build", ""))
-        if have is not None and new.isdigit() and have != int(new):
+        if have is not None and new.isdecimal() and have != int(new):
             raise StepError("verify", f"the device holds versionCode {have}, the build is {new}")
         theirs, ours = held["cert_ids"], report.get("cert_ids")
         # Same rule as the preflight: only an .apk carries its key, only Android 9+ names it.

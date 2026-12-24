@@ -69,7 +69,7 @@ def _apply_props(dev, props):
     dev.serial_number = props.get("ro.serialno") or props.get("ro.boot.serialno", "")
     dev.os_version = props.get("ro.build.version.release", "")
     sdk = props.get("ro.build.version.sdk", "")
-    dev.api = int(sdk) if sdk.isdigit() else None   # missing or odd value: unknown, not 0
+    dev.api = int(sdk) if sdk.isdecimal() else None   # missing or odd value: unknown, not 0
     dev.abis = [a for a in props.get("ro.product.cpu.abilist", "").split(",") if a]
     # An emulator reached over TCP has no "emulator-" serial; qemu properties still say what it is.
     if props.get("ro.kernel.qemu") == "1" or props.get("ro.boot.qemu") == "1":
@@ -106,7 +106,7 @@ def list_devices(adb):
                 page = run([adb, "-s", dev.id, "shell", "getconf", "PAGE_SIZE"]).out.strip()
             except ToolError:
                 page = ""
-            dev.page_size = int(page) if page.isdigit() else None
+            dev.page_size = int(page) if page.isdecimal() else None
 
     # Query devices in parallel (at most 8 at once): one slow phone must not stall the list.
     ready = [d for d in devices if d.state == READY]
