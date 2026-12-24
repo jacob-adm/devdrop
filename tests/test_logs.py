@@ -56,6 +56,9 @@ class CrashLines(unittest.TestCase):
         head, _, rest = REFUSED.partition("java.lang.RuntimeException: Unable")
         bare = head + rest[rest.index("Caused by: ") + len("Caused by: "):]
         self.assertEqual(deploy._android_crash(bare, "com.example.orders"), (True, REFUSAL))
+        # A refusal can sit under a suppressed exception, before the cause of the crash itself.
+        later = REFUSED + "12-24 12:03:53.080  4323  4323 E AndroidRuntime: Caused by: java.lang.RuntimeException: boom\n"
+        self.assertEqual(deploy._android_crash(later, "com.example.orders"), (True, "java.lang.RuntimeException: boom"))
 
     def test_ios(self):
         self.assertEqual(deploy._ios_crash_line(FATAL), "Fatal error: boom")
