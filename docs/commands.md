@@ -150,7 +150,8 @@ With `--logs DIR`, `install --launch` and `launch` watch the app for
 `--log-seconds` (default 5) after starting it: an app that is no longer
 running is reported as failed at stage `running`, with the first crash
 line found (an Android `FATAL EXCEPTION`, a Swift `Fatal error`, an
-uncaught Objective-C exception), and each device's log for that window
+uncaught Objective-C exception) or, when Android native code crashed, the
+signal and the library it crashed in, and each device's log for that window
 is saved as `DIR/<device>.log` (Android: logcat main and crash buffers;
 iOS simulator: the app's process in the unified log). On a physical
 iPhone devdrop checks that the app is running; it saves the app's lines

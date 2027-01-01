@@ -36,6 +36,79 @@ REFUSED = f"""--------- beginning of crash
 FATAL = "2026-11-14 18:09:38.234 Df E2E[79416:c980aa1] (libswiftCore.dylib) E2E/crash.swift:5: Fatal error: boom\n"
 
 
+def dump(pid, package, *said):
+    """One native crash as Android's crash dumper, process `pid`, logs it."""
+    return [f"01-01 13:01:21.020  {pid}  {pid} F DEBUG   : {line}" for line in (
+        "*** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***",
+        f"pid: 4498, tid: 4498, name: main  >>> {package} <<<", *said)]
+
+
+APP = "/data/app/~~V_-oXZyBR82KNf1upm4xeA==/dev.devdrop.e2e-W7jHPiFAu3yaIBYJP6aQkQ=="
+SEGV = "signal 11 (SIGSEGV), code 2 (SEGV_ACCERR), fault addr 0x00007cf8060a9000"
+LINKER = ("      #01 pc 00000000000e85ac  /apex/com.android.runtime/bin/linker64 "
+          "(__dl__ZN6soinfo17call_constructorsEv+704) (BuildId: 9b5c12da165ff94e136bf97c8ffd9cea)")
+# From an Android 15 emulator, shortened.
+NATIVE = dump(4521, "dev.devdrop.e2e", SEGV, "backtrace:",
+              f"      #00 pc 00000000000005d8  {APP}/base.apk (offset 0x4000) (touch+16)", LINKER)
+
+
+class NativeCrash(unittest.TestCase):
+    def crash(self, lines, package="dev.devdrop.e2e", alive=()):
+        return deploy._android_crash("\n".join(lines), package, alive)
+
+    def test_real_log(self):
+        self.assertEqual(self.crash(NATIVE), (True, "Fatal signal 11 (SIGSEGV) in base.apk, touch"))
+
+    def test_another_process_is_not_ours(self):
+        for package in ("dev.devdrop", "dev.devdrop.e2e.other", "devdrop.e2e"):
+            self.assertEqual(self.crash(NATIVE, package), (False, ""))
+
+    def test_a_report_on_a_process_that_lives_on_is_not_a_crash(self):
+        # Android 14 and later can report a memory error and let the app continue (recoverable GWP-ASan).
+        self.assertEqual(self.crash(NATIVE, alive=["4498"]), (False, ""))
+        self.assertTrue(self.crash(NATIVE, alive=["4700"])[0])      # the app is back as a new process
+
+    def test_library_and_function(self):
+        for frames, where in (
+                ([f"#00 pc 0005d8  {APP}/base.apk!libfoo.so (offset 0x4000) (foo::Run(char const*, int)+16) (BuildId: 9b5c)"],
+                 " in libfoo.so, foo::Run(char const*, int)"),
+                (["#00 pc 0005d8  /data/app/dev.devdrop.e2e-1/lib/arm64/libfoo.so (touch+16)"], " in libfoo.so, touch"),
+                ([f"#00 pc 0005d8  {APP}/lib/arm64/libfoo.so (BuildId: 9b5c)"], " in libfoo.so"),
+                ([LINKER, f"#02 pc 0005d8  {APP}/lib/arm64/libfoo.so"], " in libfoo.so"),
+                (["#00 pc 0005d8  /system/lib64/libhwui.so (draw+8)", LINKER], " in libhwui.so, draw"),
+                (["#00 pc 0000000000000000  <unknown>"], " in <unknown>"),
+                # Android 10 leaves out a function offset of zero.
+                ([f"#00 pc 0005d8  {APP}/lib/arm64/libfoo.so (foo(int)) (BuildId: 9b5c)",
+                  f"#01 pc 0005d8  {APP}/lib/arm64/libbar.so (bar+16)"], " in libfoo.so, foo(int)"),
+                (["#00 pc 002010  /memfd:jit-cache (deleted) (offset 0x2000) (com.x.Main.run+16)"],
+                 " in memfd:jit-cache, com.x.Main.run"),
+                (["#00 pc 002010  [anon:dalvik-main space (region space)]", LINKER],
+                 " in [anon:dalvik-main space (region space)]"),
+                ([], "")):
+            with self.subTest(frames=frames):
+                lines = dump(4521, "dev.devdrop.e2e", SEGV, "backtrace:", *("      " + f.strip() for f in frames))
+                self.assertEqual(self.crash(lines), (True, "Fatal signal 11 (SIGSEGV)" + where))
+
+    def test_abort_message(self):
+        lines = dump(4521, "dev.devdrop.e2e", "signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+                     "Abort message: 'no engine: models/a.bin'", "backtrace:",
+                     "      #00 pc 0005d8  /apex/com.android.runtime/lib64/bionic/libc.so (abort+164) (BuildId: 9b5c)",
+                     f"      #01 pc 0005d8  {APP}/lib/arm64/libfoo.so (load+16)")
+        self.assertEqual(self.crash(lines), (True, "Fatal signal 6 (SIGABRT) in libfoo.so, load: 'no engine: models/a.bin'"))
+
+    def test_two_crashes_in_one_window(self):
+        other = dump(4600, "com.other.app", "signal 7 (SIGBUS), code 1 (BUS_ADRALN), fault addr 0x1",
+                     "      #00 pc 0005d8  /data/app/com.other.app-1/lib/arm64/libother.so (x+1)")
+        ours = "Fatal signal 11 (SIGSEGV) in base.apk, touch"
+        mixed = [line for pair in zip(other + [""] * len(NATIVE), NATIVE) for line in pair]
+        same_dumper = [line.replace(" 4600 ", " 4521 ") for line in other]       # Android 7: one daemon writes both
+        for lines in (other + NATIVE, NATIVE + other, mixed, same_dumper + NATIVE):
+            self.assertEqual(self.crash(lines), (True, ours))
+
+    def test_a_dump_cut_short_is_not_a_crash_of_ours(self):
+        self.assertEqual(self.crash(NATIVE[:2]), (False, ""))
+
+
 class CrashLines(unittest.TestCase):
     def test_android(self):
         self.assertEqual(deploy._android_crash(CRASH, "com.example.app"),

@@ -486,6 +486,14 @@ class F_LaunchLogs(unittest.TestCase):
                     self.assertIn("devdrop e2e crash", rec["reason"])
                     with open(rec["log"]) as f:
                         self.assertIn("FATAL EXCEPTION", f.read())
+            if "app-native-crash" in S["fx"]["android"]:
+                rc, out, _ = devdrop("install", apk("app-native-crash"), "--to", S["android"], "--clean", "--launch",
+                                     "--logs", logs, "--log-seconds", "15", "--json")
+                self.assertEqual(rc, 1)
+                for rec in out["results"]:
+                    with self.subTest(app="app-native-crash", device=rec["id"], api=rec["api"]):
+                        self.assertEqual((rec["result"], rec["stage"]), ("failed", "running"))
+                        self.assertRegex(rec["reason"], r"Fatal signal 11 \(SIGSEGV\) in (libe2e\.so|base\.apk), boom")
             rc, out, _ = devdrop("install", apk("app-v1"), "--to", S["android"], "--clean", "--launch",
                                  "--logs", logs, "--json")
             self.assertEqual(rc, 0, out)

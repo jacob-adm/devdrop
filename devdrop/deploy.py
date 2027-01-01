@@ -84,8 +84,8 @@ def _require_png(path):
 REMOTE_TRACE = "Caused by: android.os.RemoteException: Remote stack trace:"
 
 
-def _android_crash(text, package):
-    """(crashed, reason) from logcat: a FATAL EXCEPTION block for this package's process.
+def _android_crash(text, package, alive=()):
+    """(crashed, reason) from logcat: a FATAL EXCEPTION block for this package's process, or a native crash.
 
     The reason is the root cause (the last "Caused by:" in the block), else the
     first exception line; newer Android splits the message across the two. When
@@ -107,7 +107,50 @@ def _android_crash(text, package):
         first = next((b for b in block[1:6] if ("Exception" in b or "Error" in b)
                       and not b.startswith("Process:")), "")
         return True, first[:300]
-    return False, ""
+    native = _native_crash(text, package, alive)
+    return bool(native), native
+
+
+_DEBUG_LINE = re.compile(r"\S+ \S+ +(\d+) +\d+ F DEBUG *: (.*)")       # logcat -v threadtime
+_SIGNAL = re.compile(r"signal (\d+ \(\w+\))")
+_CRASHED = re.compile(r"pid: (\d+), .*>>> (.*) <<<\s*$")
+# "#01 pc 0005d8  /data/app/.../base.apk!libfoo.so (offset 0x4000) (touch+16) (BuildId: 9b5c)"
+_FRAME = re.compile(r"\s*#\d+ pc [0-9a-f]+ +(\[.*?\]|\S+)(?: \(deleted\))?(?: \(offset [^)]*\))?"
+                    r"(?: \((?!BuildId)(.+?)(?:\+\d+)?\))?(?: \(BuildId.*)?\s*$")
+
+
+def _native_crash(text, package, alive):
+    """Why native code of this package's process died, or "": signal, library, function, abort message.
+
+    Android's crash dumper logs each crash as a block under the tag DEBUG. The
+    library is that of the first frame inside an installed app, as the top
+    frames are often abort() and other system code; without one, the top frame's.
+    A block about a process in alive is no crash: newer Android can report a
+    memory error and let the app continue.
+    """
+    blocks, current = [], {}
+    for line in text.splitlines():
+        m = _DEBUG_LINE.match(line)
+        if not m:
+            continue
+        pid, said = m.groups()          # the dumper's pid: blocks of two crashes can be interleaved
+        if said.startswith("*** ***") or pid not in current:
+            current[pid] = []
+            blocks.append(current[pid])
+        current[pid].append(said)
+    for block in blocks:
+        signal = next((m[1] for m in map(_SIGNAL.match, block) if m), None)
+        pid = next((m[1] for m in map(_CRASHED.match, block) if m and m[2] == package), None)
+        if signal is None or pid is None or pid in alive:
+            continue                    # another process crashed, or ours lives on
+        reason = f"Fatal signal {signal}"
+        frames = [m.groups() for m in map(_FRAME.match, block) if m]
+        where = next((f for f in frames if f[0].startswith("/data/app/")), frames[0] if frames else None)
+        if where:
+            reason += f" in {re.split('[/!]', where[0])[-1]}" + (f", {where[1]}" if where[1] else "")
+        message = next((said for said in block if said.startswith("Abort message: ")), "")
+        return (reason + (f": {message[len('Abort message: '):].strip()}" if message else ""))[:300]
+    return ""
 
 
 def _ios_crash_line(text):
@@ -273,7 +316,7 @@ class Android:
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)
         # A crash in the window counts even if the process is alive again (or still starting).
-        crashed, reason = _android_crash(text, package)
+        crashed, reason = _android_crash(text, package, pids)
         running = bool(pids) and all(p.isdigit() for p in pids) and not crashed
         return running, path, reason
 

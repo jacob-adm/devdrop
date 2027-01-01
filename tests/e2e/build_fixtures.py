@@ -39,8 +39,10 @@ NATIVE_ACTIVITY = ACTIVITY.replace(
     "public class Main extends android.app.Activity {\n"
     "    static { System.loadLibrary(\"e2e\"); }   // the app cannot start unless its native code loads")
 NATIVE_C = "int devdrop_e2e(void) { return 42; }\n"
-# name: (ELF page size, zipalign page flags) - arm64 library stored uncompressed and loaded in place
-NATIVE = {"app-native4k": (4096, ["-p"]), "app-native16k": (16384, ["-P", "16"])}
+NATIVE_CRASH_C = NATIVE_C + "__attribute__((constructor)) static void boom(void) { *(volatile int *)8 = 1; }\n"
+# name: (ELF page size, zipalign page flags, source) - arm64 library stored uncompressed and loaded in place
+NATIVE = {"app-native4k": (4096, ["-p"], NATIVE_C), "app-native16k": (16384, ["-P", "16"], NATIVE_C),
+          "app-native-crash": (16384, ["-P", "16"], NATIVE_CRASH_C)}
 
 MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="{package}">
@@ -229,7 +231,7 @@ def build_crash(out, work, bt, jar):
 
 
 def build_native(out, work, bt, jar):
-    """APKs whose app loads an arm64 library at start, aligned to 4 KB and to 16 KB."""
+    """APKs whose app loads an arm64 library at start: aligned to 4 KB, to 16 KB, and one that crashes."""
     lld = os.path.join(bt, "lld-bin", "lld")
     if shutil.which("xcrun") is None and shutil.which("clang") is None or not os.path.exists(lld):
         print("android native: no clang or lld; skipped", file=sys.stderr)
@@ -243,8 +245,6 @@ def build_native(out, work, bt, jar):
     os.makedirs(src, exist_ok=True)
     with open(os.path.join(src, "Main.java"), "w") as f:
         f.write(NATIVE_ACTIVITY)
-    with open(os.path.join(work, "native", "e2e.c"), "w") as f:
-        f.write(NATIVE_C)
     classes = os.path.join(work, "native", "classes")
     sh("javac", "--release", "11", "-classpath", jar, "-d", classes, os.path.join(src, "Main.java"))
     class_files = [os.path.join(dp, n) for dp, _, ns in os.walk(classes) for n in ns if n.endswith(".class")]
@@ -255,10 +255,12 @@ def build_native(out, work, bt, jar):
         f.write(MANIFEST.format(package=PACKAGE, debuggable="true", extract=' android:extractNativeLibs="false"',
                                 main_filter=LAUNCHER, aliases=""))
     built = {}
-    for name, (page, zipalign_flags) in NATIVE.items():
+    for name, (page, zipalign_flags, source) in NATIVE.items():
+        with open(os.path.join(work, "native", "e2e.c"), "w") as f:
+            f.write(source)
         so = os.path.join(work, "native", f"{name}.so")
         sh(*clang, "--target=aarch64-linux-android23", "-nostdlib", "-shared", "-fPIC", f"-fuse-ld={linker}",
-           f"-Wl,-z,max-page-size={page}", "-o", so, os.path.join(work, "native", "e2e.c"))
+           f"-Wl,-z,max-page-size={page},-soname,libe2e.so", "-o", so, os.path.join(work, "native", "e2e.c"))
         raw = os.path.join(work, f"{name}.raw.apk")
         sh(os.path.join(bt, "aapt2"), "link", "-o", raw, "-I", jar, "--manifest", manifest,
            "--min-sdk-version", "23", "--target-sdk-version", "35", "--version-code", "1", "--version-name", "1.0.1")
