@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 - 2027-01-01
 
 - A crash in an Android app's native code is reported with its cause: the
   signal, the library and function it crashed in, and the abort message, such
