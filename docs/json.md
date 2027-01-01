@@ -154,6 +154,28 @@ code is 0 only when every record is `ok`.
 | `all_devices` | boolean | whether it allows every device |
 | `devices` | list of strings | the UDIDs it allows |
 
+## Doctor
+
+`doctor --json` prints every check that `doctor` shows as a line, in the
+same order.
+
+### Toolchain
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `ready` | boolean | whether every check is ok |
+| `checks` | list of objects | one entry per check, below |
+
+### Check
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `ok` | boolean | false when something needs fixing |
+| `text` | string | what was found, and the fix when there is one; for people, the wording can change |
+
+The exit code is 0 when `ready` is true, 4 when neither `adb` nor `xcrun`
+was found, and 1 otherwise.
+
 ## From a script or a coding agent
 
 Three calls check a build, deliver it and confirm it runs. Each exits 0
@@ -161,7 +183,7 @@ only when every selected device is `ok`, and each prints one JSON
 document:
 
 ```
-devdrop doctor                                     # exit 0: tools and devices are ready
+devdrop doctor --json                              # exit 0: tools and devices are ready
 devdrop install app.apk --dry-run --json           # which devices would take the build, and why not
 devdrop install app.apk --launch --logs logs --screenshot shots --json
 ```
