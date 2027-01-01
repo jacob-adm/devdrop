@@ -119,21 +119,59 @@ PAGE_16K = 16384
 ABIS_64 = ("arm64-v8a", "x86_64")   # 16 KB pages exist only on 64-bit devices
 
 
-def elf_load_align(data):
-    """Smallest PT_LOAD alignment of a 64-bit little-endian ELF, or None if not one."""
-    # ELF magic, ELFCLASS64 (byte 4 = 2), little-endian (byte 5 = 1); anything else: None.
+PT_LOAD, PT_GNU_RELRO, PF_W = 1, 0x6474E552, 2
+MAX_SEGMENTS = 65536 // 56   # Android's linker loads no library with more program headers
+
+
+def _segments(data):
+    """Program headers of a 64-bit little-endian ELF as (type, flags, start, end, align); [] if not one.
+
+    start and end are addresses in memory: VirtAddr and VirtAddr + MemSiz.
+    """
+    # ELF magic, ELFCLASS64 (byte 4 = 2), little-endian (byte 5 = 1); anything else: none.
     if len(data) < 64 or data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
-        return None
+        return []
     phoff = struct.unpack_from("<Q", data, 0x20)[0]
     entsize, count = struct.unpack_from("<HH", data, 0x36)
-    aligns = []
+    if count > MAX_SEGMENTS:
+        return []
+    found = []
     for i in range(count):
         at = phoff + i * entsize
         if at + 56 > len(data):
             break                       # truncated header table: use what was read
-        if struct.unpack_from("<I", data, at)[0] == 1:          # PT_LOAD
-            aligns.append(struct.unpack_from("<Q", data, at + 0x30)[0])
-    return min(aligns) if aligns else None   # the weakest segment decides readiness
+        kind, flags, _, start, _, _, size, align = struct.unpack_from("<IIQQQQQQ", data, at)
+        found.append((kind, flags, start, start + size, align))
+    return found
+
+
+def elf_load_align(data):
+    """Smallest PT_LOAD alignment of a 64-bit little-endian ELF, or None if not one."""
+    # The weakest segment decides readiness.
+    return min((align for kind, _, _, _, align in _segments(data) if kind == PT_LOAD), default=None)
+
+
+def elf_relro_16k(data):
+    """Whether a library's GNU_RELRO segment is safe on 16 KB pages; None when it has none.
+
+    Android makes the whole page with the end of GNU_RELRO read-only. When that
+    end is not on a 16 KB boundary and writable data follows in the same LOAD
+    segment, the app crashes (SIGSEGV) when it writes there.
+    """
+    segments = _segments(data)
+    relro = [(start, end) for kind, _, start, end, _ in segments if kind == PT_GNU_RELRO]
+    if not relro:
+        return None
+    return not any(end % PAGE_16K and load_start <= start < load_end and end < load_end
+                   for start, end in relro
+                   for kind, flags, load_start, load_end, _ in segments if kind == PT_LOAD and flags & PF_W)
+
+
+def _library(path, data, stored, zip_ok):
+    """One 64-bit native library's entry in the 16 KB readiness report."""
+    align, relro = elf_load_align(data), elf_relro_16k(data)
+    return {"path": path, "elf_align": align, "stored": stored, "zip_aligned_16k": zip_ok, "relro_16k": relro,
+            "ready": align is not None and align >= PAGE_16K and zip_ok is not False and relro is not False}
 
 
 def _data_offset(f, info):
@@ -150,8 +188,9 @@ def _data_offset(f, info):
 def _page_16k(path, z):
     """16 KB page-size readiness of the 64-bit native libraries in an APK.
 
-    A library is ready when every LOAD segment is aligned to 16 KB and, if it is
-    stored uncompressed (loaded in place), its data starts on a 16 KB boundary.
+    A library is ready when every LOAD segment is aligned to 16 KB, no writable data
+    shares a page with the end of its RELRO segment and, if it is stored uncompressed
+    (loaded in place), its data starts on a 16 KB boundary.
     """
     libs = []
     with open(path, "rb") as f:
@@ -160,15 +199,12 @@ def _page_16k(path, z):
             # Only lib/<64-bit abi>/<name>.so; 32-bit code never runs on a 16 KB device.
             if len(parts) != 3 or parts[0] != "lib" or parts[1] not in ABIS_64 or not parts[2].endswith(".so"):
                 continue
-            align = elf_load_align(z.read(info))
             stored = info.compress_type == zipfile.ZIP_STORED
             zip_ok = None                   # compressed: extracted at install, zip offset irrelevant
             if stored:
                 offset = _data_offset(f, info)
                 zip_ok = offset is not None and offset % PAGE_16K == 0
-            libs.append({"path": info.filename, "elf_align": align, "stored": stored,
-                         "zip_aligned_16k": zip_ok,
-                         "ready": align is not None and align >= PAGE_16K and zip_ok is not False})
+            libs.append(_library(info.filename, z.read(info), stored, zip_ok))
     return {"native_64bit": bool(libs), "ready": all(x["ready"] for x in libs), "libraries": libs}
 
 
@@ -357,9 +393,7 @@ def _aab(path):
             except ValueError as e:
                 raise ArtifactError(f"{path}: BundleConfig.pb: {e}")
         for name in libs_64:
-            align = elf_load_align(z.read(name))
-            page.append({"path": name, "elf_align": align, "stored": stored, "zip_aligned_16k": zip_ok,
-                         "ready": align is not None and align >= PAGE_16K and zip_ok is not False})
+            page.append(_library(name, z.read(name), stored, zip_ok))
     page_16k = {"native_64bit": bool(page), "ready": all(x["ready"] for x in page), "libraries": page}
     return _android_report("aab", path, root, libs, page_16k, None)
 
