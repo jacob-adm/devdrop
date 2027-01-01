@@ -13,7 +13,7 @@ from tests import builders as b
 from tests.fakes import FakeTools
 from tests.test_devices import devdrop
 from tests.test_install import adb_rules
-from tests.test_pages import elf64
+from tests.test_pages import GOOGLE_ALIGNED, GOOGLE_NOT_ALIGNED, elf64
 
 
 class ProtoXml(unittest.TestCase):
@@ -90,6 +90,22 @@ class InspectBundle(unittest.TestCase):
     def test_16k_zip_alignment_does_not_excuse_4k_segments(self):
         self.assertEqual(self.page(b.bundle_config(uncompress=(True, 2)), elf=0x1000), (False, True, True))
         self.assertEqual(self.page(b.bundle_config(uncompress=(False, 0)), elf=0x1000), (False, False, None))
+
+    def test_relro_fault_is_reported_in_every_module(self):
+        for name, base, feature, ready in (("none", GOOGLE_ALIGNED, GOOGLE_ALIGNED, True),
+                                           ("base", GOOGLE_NOT_ALIGNED, GOOGLE_ALIGNED, False),
+                                           ("feature", GOOGLE_ALIGNED, GOOGLE_NOT_ALIGNED, False)):
+            with self.subTest(fault_in=name):
+                b.aab(self.path, b.manifest(), libs=[("arm64-v8a/libbase.so", base)],
+                      config=b.bundle_config(uncompress=(True, 2)),
+                      extra=dict(self.FEATURE, **{"feature1/lib/arm64-v8a/libfeat.so": feature}))
+                page = artifact.inspect(self.path)["page_16k"]
+                self.assertEqual((page["ready"], [x["relro_16k"] for x in page["libraries"]]),
+                                 (ready, [base is GOOGLE_ALIGNED, feature is GOOGLE_ALIGNED]))
+                fake = FakeTools()
+                self.addCleanup(fake.close)
+                out = devdrop(fake, "inspect", self.path).stdout
+                self.assertEqual("writable data follows" in out, not ready)
 
     FEATURE = {"feature1/manifest/AndroidManifest.xml": b.proto_xml(b.manifest())}
 

@@ -46,14 +46,18 @@ names the command that downloads one, `xcodebuild -downloadPlatform iOS`.
   the short form Android prints in `dumpsys package`.
 - Android App Bundle (.aab): the same fields, read from the bundle's
   protobuf manifest. A bundle is signed later, when APKs are built from it.
-  For 16 KB pages, `inspect` checks the LOAD segments and the zip alignment
-  the bundle's `BundleConfig.pb` asks for. A bundle that does not set one
+  For 16 KB pages, `inspect` checks the LOAD and RELRO segments and the zip
+  alignment the bundle's `BundleConfig.pb` asks for. A bundle that does not set one
   gets the default of the bundletool version that built it: 4 KB before
   1.17.0, 16 KB since. The libraries of every module are checked, feature
   modules included.
 - APK native code and 16 KB memory pages: for each 64-bit library,
-  whether every ELF LOAD segment is 16 KB aligned and, if it is stored
-  uncompressed, whether it starts on a 16 KB boundary in the APK.
+  whether every ELF LOAD segment is 16 KB aligned, whether its RELRO segment
+  is safe and, if it is stored uncompressed, whether it starts on a 16 KB
+  boundary in the APK. RELRO is the part Android makes read-only after
+  loading, in whole pages. If it does not end on a 16 KB boundary and
+  writable data follows it in the same LOAD segment, that data becomes
+  read-only too, and the app crashes when it writes there.
   Newer Android hardware uses 16 KB pages, and Google Play has a 16 KB
   requirement for apps that target Android 15 or later; Google's
   [16 KB page sizes](https://developer.android.com/guide/practices/page-sizes)
@@ -77,6 +81,8 @@ native code is not 16 KB ready on a 16 KB page-size device goes ahead
 with a warning naming each library: on the 16 KB emulator images tested
 (Android 15 and 17), such apps installed and ran, on Android 16+ in the
 page-size compatibility mode, which shows a warning on first launch.
+That was seen with libraries aligned to 4 KB. A library with the RELRO
+fault crashed the app at start on the Android 15 image.
 
 On Android, devdrop also asks each device what it already holds and
 skips it when Android is certain to refuse the build:

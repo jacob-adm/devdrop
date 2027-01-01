@@ -123,6 +123,7 @@ code is 0 only when every record is `ok`.
 | `elf_align` | number or null | smallest LOAD segment alignment in bytes; null when unreadable |
 | `stored` | boolean or null | stored uncompressed; for an `.aab`, in the APKs built from it |
 | `zip_aligned_16k` | boolean or null | starts on a 16 KB boundary; null when compressed; for an `.aab`, in the APKs built from it |
+| `relro_16k` | boolean or null | whether the `GNU_RELRO` segment is safe on 16 KB pages: it ends on a 16 KB boundary, or no writable data follows it in its LOAD segment; null when the library has none or is unreadable |
 | `ready` | boolean | 16 KB ready |
 
 ### iOS build

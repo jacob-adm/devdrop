@@ -5,6 +5,12 @@
 - When Android refuses a call and the app crashes, the reason is the refusal,
   such as a `SecurityException` and its message. It was `Remote stack trace:`,
   which says nothing.
+- `inspect` checks the RELRO segment of each 64-bit library for 16 KB pages,
+  the third check on Google's page. It called a library ready when Android
+  would make some of its writable data read-only on a 16 KB device, which
+  crashes the app. Such a build is now NOT ready, and `install` warns about
+  it on a 16 KB device. In `--json`, each library has a new field,
+  `relro_16k`.
 
 ## 0.6.1 - 2026-12-24
 

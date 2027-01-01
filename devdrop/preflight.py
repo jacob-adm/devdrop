@@ -113,7 +113,7 @@ def warnings(report, device):
         return []
     bad = [f"{lib['path']} ({_why(lib)})" for lib in page.get("libraries", []) if not lib["ready"]]
     return ["16 KB page-size device: native code is not 16 KB ready, so the app runs in "
-            "page-size compatibility mode or may fail to load: " + ", ".join(bad)]
+            "page-size compatibility mode, or may fail to load or crash: " + ", ".join(bad)]
 
 
 def _why(lib):
@@ -122,6 +122,8 @@ def _why(lib):
         return "not a readable 64-bit ELF"
     if lib["elf_align"] < 16384:
         return f"ELF aligned to {lib['elf_align'] // 1024} KB"
+    if lib["relro_16k"] is False:
+        return "RELRO does not end on a 16 KB boundary and writable data follows it"
     if lib["path"].count("/") == 3:                  # <module>/lib/<abi>/<file>: an App Bundle, no APKs yet
         return "the bundle asks for 4 KB zip alignment, so not on a 16 KB boundary in its APKs"
     return "not on a 16 KB boundary in the APK"
