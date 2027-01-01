@@ -53,8 +53,8 @@ NATIVE = dump(4521, "dev.devdrop.e2e", SEGV, "backtrace:",
 
 
 class NativeCrash(unittest.TestCase):
-    def crash(self, lines, package="dev.devdrop.e2e"):
-        return deploy._android_crash("\n".join(lines), package)
+    def crash(self, lines, package="dev.devdrop.e2e", alive=()):
+        return deploy._android_crash("\n".join(lines), package, alive)
 
     def test_real_log(self):
         self.assertEqual(self.crash(NATIVE), (True, "Fatal signal 11 (SIGSEGV) in base.apk, touch"))
@@ -62,6 +62,11 @@ class NativeCrash(unittest.TestCase):
     def test_another_process_is_not_ours(self):
         for package in ("dev.devdrop", "dev.devdrop.e2e.other", "devdrop.e2e"):
             self.assertEqual(self.crash(NATIVE, package), (False, ""))
+
+    def test_a_report_on_a_process_that_lives_on_is_not_a_crash(self):
+        # Android 14 and later can report a memory error and let the app continue (recoverable GWP-ASan).
+        self.assertEqual(self.crash(NATIVE, alive=["4498"]), (False, ""))
+        self.assertTrue(self.crash(NATIVE, alive=["4700"])[0])      # the app is back as a new process
 
     def test_library_and_function(self):
         for frames, where in (
@@ -72,6 +77,13 @@ class NativeCrash(unittest.TestCase):
                 ([LINKER, f"#02 pc 0005d8  {APP}/lib/arm64/libfoo.so"], " in libfoo.so"),
                 (["#00 pc 0005d8  /system/lib64/libhwui.so (draw+8)", LINKER], " in libhwui.so, draw"),
                 (["#00 pc 0000000000000000  <unknown>"], " in <unknown>"),
+                # Android 10 leaves out a function offset of zero.
+                ([f"#00 pc 0005d8  {APP}/lib/arm64/libfoo.so (foo(int)) (BuildId: 9b5c)",
+                  f"#01 pc 0005d8  {APP}/lib/arm64/libbar.so (bar+16)"], " in libfoo.so, foo(int)"),
+                (["#00 pc 002010  /memfd:jit-cache (deleted) (offset 0x2000) (com.x.Main.run+16)"],
+                 " in memfd:jit-cache, com.x.Main.run"),
+                (["#00 pc 002010  [anon:dalvik-main space (region space)]", LINKER],
+                 " in [anon:dalvik-main space (region space)]"),
                 ([], "")):
             with self.subTest(frames=frames):
                 lines = dump(4521, "dev.devdrop.e2e", SEGV, "backtrace:", *("      " + f.strip() for f in frames))
