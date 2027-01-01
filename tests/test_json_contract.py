@@ -52,6 +52,15 @@ class JsonContract(unittest.TestCase):
         self.same("Device", [f.name for f in dataclasses.fields(Device)])
         self.same("Backend", out["backends"]["android"])
 
+    def test_doctor(self):
+        fake = FakeTools()
+        self.addCleanup(fake.close)
+        fake.add("adb", adb_rules())
+        out = json.loads(devdrop(fake, "doctor", "--json").stdout)
+        self.same("Toolchain", out)
+        for check in out["checks"]:
+            self.same("Check", check)
+
     def test_inspect(self):
         fake = FakeTools()
         self.addCleanup(fake.close)

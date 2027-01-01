@@ -4,7 +4,7 @@ What each devdrop command does, what `install` checks first, and the exit codes.
 
 ```
 devdrop devices [--json] [--all] [--to SEL]   list attached devices and their state
-devdrop doctor                     check the toolchain; say what to fix on each device
+devdrop doctor [--json]            check the toolchain; say what to fix on each device
 devdrop inspect PATH [--json]      show what an .apk, .aab, .ipa or .app contains
 devdrop install PATH [PATH] [--to SEL] [--launch] [--clean] [--dry-run] [--jobs N] [--json]
                 [--ks KEYSTORE --ks-alias ALIAS]      (.aab only)
@@ -33,6 +33,9 @@ On a Mac, `doctor` also shows which Xcode is selected (`xcode-select -p`;
 every `xcrun` call uses that one) and the installed iOS simulator
 runtimes. With none installed no simulator can be listed; `doctor` then
 names the command that downloads one, `xcodebuild -downloadPlatform iOS`.
+On Linux and Windows, where there is no Xcode, `doctor` says so and does
+not count it as a problem. `doctor --json` prints the same checks for a
+[script](json.md#doctor).
 
 ## inspect
 

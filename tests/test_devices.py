@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
+import io
 import json
 import os
 import subprocess
 import sys
 import unittest
+from contextlib import redirect_stdout
+from unittest import mock
 
-from devdrop import android, config, ios, preflight
+from devdrop import android, cli, config, ios, preflight
 from tests.fakes import XCODEBUILD_RULES, FakeTools, adb_rules, fixture, xcrun_rules
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -251,6 +254,37 @@ class DoctorCommand(unittest.TestCase):
                 out = devdrop(self.fake, "doctor").stdout
                 self.assertIn("xcode: Xcode 26.2 (/Applications/Xcode-26.2.app/Contents/Developer)", out)
                 self.assertIn(want, out)
+
+    def test_missing_xcode_is_a_problem_on_a_mac_only(self):
+        for system, rc, mark in (("darwin", 1, "!! "), ("linux", 0, "ok "), ("win32", 0, "ok ")):
+            for as_json in (False, True):
+                with self.subTest(system=system, json=as_json):
+                    out = io.StringIO()
+                    with mock.patch.object(cli.sys, "platform", system), redirect_stdout(out), \
+                            mock.patch.object(cli, "find_xcrun", return_value=None), \
+                            mock.patch.object(cli, "find_adb", return_value="adb"), \
+                            mock.patch.object(cli, "_version_line", return_value=("Version 36", None)), \
+                            mock.patch.object(cli, "inventory", return_value=([], {})):
+                        got = cli.main(["doctor"] + ["--json"] * as_json)
+                    self.assertEqual(got, rc, out.getvalue())
+                    if as_json:
+                        doc = json.loads(out.getvalue())
+                        (xcrun,) = [c for c in doc["checks"] if "xcrun not found" in c["text"]]
+                        self.assertEqual((doc["ready"], xcrun["ok"]), (rc == 0, rc == 0))
+                    else:
+                        self.assertIn(f"{mark} xcrun not found: iOS needs macOS with Xcode", out.getvalue())
+
+    def test_json_has_every_line_and_the_same_exit_code(self):
+        for rules, code in ((adb_rules(), 1), (None, 4)):       # phones that need action; no tools at all
+            with self.subTest(code=code):
+                fake = FakeTools()
+                self.addCleanup(fake.close)
+                if rules:
+                    fake.add("adb", rules)
+                text, doc = devdrop(fake, "doctor"), devdrop(fake, "doctor", "--json")
+                self.assertEqual((text.returncode, doc.returncode), (code, code), text.stdout)
+                lines = [f"{'ok ' if c['ok'] else '!! '} {c['text']}" for c in json.loads(doc.stdout)["checks"]]
+                self.assertEqual(lines, text.stdout.splitlines())
 
     def test_all_ready_exits_0(self):
         ready_only = "List of devices attached\nemulator-5554 device transport_id:1\n"
