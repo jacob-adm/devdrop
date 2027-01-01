@@ -164,16 +164,19 @@ def _version_line(argv):
 def cmd_doctor(args):
     """`doctor`: check Python, config, adb, Xcode and devicectl, then every device's state.
 
-    Prints "ok" or "!!" per line with a fix; exit PARTIAL when anything needs fixing.
+    Prints "ok" or "!!" per line with a fix, or with --json every check in one document;
+    exit PARTIAL when anything needs fixing.
     """
     cfg = _load_config(args)
     if cfg is None:
         return USAGE
-    problems = 0                        # each "!!" line adds one
+    checks = []
 
     def line(ok, text):
-        """Print one check: "ok " or "!! " then the text."""
-        print(f"{'ok ' if ok else '!! '} {safe(text)}")
+        """Record one check; as text, print it: "ok " or "!! " then the text."""
+        checks.append({"ok": bool(ok), "text": text})
+        if not args.json:
+            print(f"{'ok ' if ok else '!! '} {safe(text)}")
 
     line(True, f"python {sys.version.split()[0]}")
     line(True, f"config: {cfg.path or 'none (optional)'}")
@@ -181,20 +184,16 @@ def cmd_doctor(args):
     if adb:
         version, err = _version_line([adb, "version"])
         line(err is None, f"adb {adb}: {err or version}")
-        problems += err is not None
     else:
         line(False, "adb not found: install Android SDK platform-tools or set ANDROID_HOME")
-        problems += 1
     xcrun = find_xcrun()
     if xcrun:
         version, err = _version_line(["xcodebuild", "-version"])
         # With several Xcodes installed, every xcrun call uses the one xcode-select points at.
         selected, _ = _version_line(["xcode-select", "-p"])
         line(err is None, f"xcode: {err or version}" + (f" ({selected})" if selected else ""))
-        problems += err is not None
         has = ios.has_devicectl(xcrun)
         line(has, "devicectl found" if has else "devicectl not found: needs Xcode 15 or later")
-        problems += not has
         pmd3 = find_pymobiledevice3()
         # Optional: its absence is not a fault.
         line(True, f"pymobiledevice3 {pmd3}: logs and screenshots on physical iPhones" if pmd3 else
@@ -205,13 +204,12 @@ def cmd_doctor(args):
             line(True, "ios simulator runtimes: " + (", ".join(runtimes) if runtimes else
                  "none installed - to add one: xcodebuild -downloadPlatform iOS"))
     else:
-        line(False, "xcrun not found: iOS needs macOS with Xcode (Android works without it)")
-        problems += 1
+        # Only a Mac can have it: elsewhere there is nothing to fix.
+        line(sys.platform != "darwin", "xcrun not found: iOS needs macOS with Xcode (Android works without it)")
     devices, backends = inventory()
     for platform, b in backends.items():
         if b["tool"] and b["error"]:
             line(False, f"{platform}: {b['error']}")
-            problems += 1
     for d in devices:
         label = " ".join(x for x in (d.platform, d.id, _name(cfg, d) or d.model) if x)
         if d.state == READY:
@@ -219,14 +217,17 @@ def cmd_doctor(args):
         else:
             hint = HINTS.get((d.platform, d.state), "")
             line(False, f"{label}: {d.state}" + (f" - {hint}" if hint else ""))
-            problems += 1
     # An alias whose device is not attached is normal (phone in a drawer): informational only.
     for alias, did in cfg.devices.items():
         if not any(d.id == did for d in devices):
             line(True, f"config alias {alias} ({did}): not attached")
+    ready = all(c["ok"] for c in checks)
+    if args.json:
+        json.dump({"ready": ready, "checks": checks}, sys.stdout, indent=2)
+        print()
     if adb is None and xcrun is None:
         return NO_TOOLS
-    return PARTIAL if problems else OK
+    return OK if ready else PARTIAL
 
 
 def cmd_inspect(args):
@@ -733,6 +734,7 @@ def build_parser():
     _target_args(sd)
     sd.set_defaults(func=cmd_shutdown)
     doc = sub.add_parser("doctor", help="check the toolchain and each device's state")
+    doc.add_argument("--json", action="store_true", help="machine-readable output")
     doc.set_defaults(func=cmd_doctor)
     return p
 

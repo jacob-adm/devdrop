@@ -33,6 +33,9 @@ On a Mac, `doctor` also shows which Xcode is selected (`xcode-select -p`;
 every `xcrun` call uses that one) and the installed iOS simulator
 runtimes. With none installed no simulator can be listed; `doctor` then
 names the command that downloads one, `xcodebuild -downloadPlatform iOS`.
+On Linux and Windows, where there is no Xcode, `doctor` says so and does
+not count it as a problem. `doctor --json` prints the same checks for a
+[script](json.md#doctor).
 
 ## inspect
 

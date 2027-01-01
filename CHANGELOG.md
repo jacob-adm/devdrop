@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `doctor` no longer counts the missing Xcode as a problem on Linux and
+  Windows. It ended with exit 1 on every such machine, also when Android was
+  ready.
+- `doctor --json` prints its checks as one JSON document.
 - When Android refuses a call and the app crashes, the reason is the refusal,
   such as a `SecurityException` and its message. It was `Remote stack trace:`,
   which says nothing.
