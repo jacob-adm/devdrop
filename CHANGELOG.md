@@ -2,10 +2,6 @@
 
 ## Unreleased
 
-- `doctor` no longer counts the missing Xcode as a problem on Linux and
-  Windows. It ended with exit 1 on every such machine, also when Android was
-  ready.
-- `doctor --json` prints its checks as one JSON document.
 - When Android refuses a call and the app crashes, the reason is the refusal,
   such as a `SecurityException` and its message. It was `Remote stack trace:`,
   which says nothing.
@@ -15,6 +11,10 @@
   crashes the app. Such a build is now NOT ready, and `install` warns about
   it on a 16 KB device. In `--json`, each library has a new field,
   `relro_16k`.
+- `doctor` no longer counts the missing Xcode as a problem on Linux and
+  Windows. It ended with exit 1 on every such machine, also when Android was
+  ready.
+- `doctor --json` prints its checks as one JSON document.
 
 ## 0.6.1 - 2026-12-24
 
