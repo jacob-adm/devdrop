@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A crash in an Android app's native code is reported with its cause: the
+  signal, the library and function it crashed in, and the abort message, such
+  as `Fatal signal 11 (SIGSEGV) in libfoo.so, load`. The reason was only
+  `app exited within 5s`, with the cause left in the log.
 - When Android refuses a call and the app crashes, the reason is the refusal,
   such as a `SecurityException` and its message. It was `Remote stack trace:`,
   which says nothing.
